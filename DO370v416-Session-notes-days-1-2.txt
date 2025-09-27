@@ -1,0 +1,197 @@
+### Point-01-)
+- DO370v416 - Enterprise Kubernetes Storage with Red Hat OpenShift Data Foundation.
+- Products 
+  - Red Hat OpenShift [RHOKE/RHOCP/RHOPP] ; version 4.16 
+  - Red Hat OpenShift Data Foundation (ODF) ; version 4.16 
+  - Addon Service - Red Hat OpenShift Virtulization (Based on KubeVirt).
+    FYI- Based on KubeVirt [On RHEL coreOS - "Libvirt" + QEMU + KVM ] - KubeVirt Container
+  
+FYI- Enterprise Storage - ODF or Non-ODF 
+NOte- ODF can be internal/external [Local/SAN- emcpowerpath/multipath]
+
+### Point-02-)
+Classroom Environment:-
+1-) User details:-
+    Login to VMs/Servers - student/student ; root/redhat
+	Login to OCP cluster - admin/redhatocp ; developer/developer - "cluster-admin access"
+
+2-) Network/Domain details:-
+       Network Name              Domain Name                   IP Range 
+    classroom network          example.com                   172.25.254.0/24 
+	student network            lab.example.com               172.25.250.0/24 
+	cluster network            ocp4.example.com              192.168.50.0/24 
+
+************************	
+	API URL - https://api.clusterName.baseDomain:6443
+	        - https://api.ocp4.example.com:6443 
+	
+	Web COnsole - https://appName-nsName.apps.clusterName.baseDomain
+	            - https://console-openshift-console.apps.ocp4.example.com 
+
+    $ oc login -u admin -p redhatocp https://api.ocp4.example.com:6443 
+	$ oc whoami --show-console 
+	https://console-openshift-console.apps.ocp4.example.com 
+**************************
+3-) VMs/Servers:-
+     workstation.lab.example.com  [Jump server]  
+	 utility.lab.example.com      [Main node for OCP cluster - DNS/DHCP/HAproxy/PXE/APache/NFS-server etc]
+	                              Also bridge between student & cluster network.
+	 bastion.lab.example.com      Connect student/cluster network to classroom network.
+	 classroom.example.com        Allow to connect internet for quay.io/registry.redhat.io etc.
+	 registry.ocp4.example.com    Private registry
+	 master01-03.ocp4.example.com  control plan node (master node)
+	 worker01-03.ocp4.example.com  worker/compute nodes.
+	 
+	 FYI- ODF we have deployed on worker node only, It mean it's internal ODF deployment.
+	 ODF = Ceph + NooBaa (STorage).
+
+
+
+
+*****************************************************************************
+Unit-1-)  Architecture Overview and Deployment of OpenShift Data Foundation by Using Internal Mode.
+       - Architecture of OpenShift Data Foundation
+	   - Deploying OpenShift Data Foundation from the Web Console 
+	   - Deploying OpenShift Data Foundation from the Command Line
+	   
+### Architecture of OpenShift Data Foundation
+- Red Hat OpenShift Data Foundation (ODF) - CSI level 
+- Software defined storage (SDS) solution, it provides persistent storage for containers & vms (kubeVirt).
+- Storage service - Block/file/object
+
+ODFv416:-
+- Ceph Storage   [ Block/file/object ]
+- NooBaa Storage [Object Storage/ s3 gateway]
+- Rook-ceph (Operator for managing Ceph storage) - Rook-ceph operator 
+- CSI (Container Storage Interface)  
+- NooBaa Operator 
+- CSI only used for Block/File storage [Ceph Storage using CSI plugins for connect with storage].
+- Applications using s3 API (w.r.t both RGW/MCG) to connect Object Storage (NO CSI plugins used here).
+ 
+Example:-
+- Deploy PostgreSQL using Operator in OpenShift.
+- Operator create PVC (10Gi) of ReadWriteOnce storage.
+- ODF handles this PVC (dymanic provisioner) using Ceph RBD (Block Storage)
+- PostgreSQL pod is scheduled by deployment/statefulSet on node with mountPoint 
+- DB start write/read to this PVC (persistent disk).
+FYI- PV will be created automatically as it's dymanic SC.
+
+Behind the scenes:-
+- Rook-Ceph Operator ensure CEPH is healthy (MON,MGR,OSD)
+  Note:- MDS which used by CephFS 
+- CSI plugins mount the block device inside the PostgreSQL container/pod 
+- Application/DB started using Block device as persistent storage.
+
+
+StorageType     Backed Storage        AccessMode    UseCase
+----------------------------------------------------------------------------------
+Block           Ceph RBD              RWO,RWX        DBs,Logs 
+File            CephFS                RWX            Shared volumes (NFS level)
+Object          NooBaa                S3 API         Backup, AI/ML etc.
+
+
+####################
+OpenShift Data Foundation Architecture:-
+1-) OpenShift Data Foundation (ODF) operator.
+  - Role:- Acts as Meta-operator
+  - FUnction:- Install and manage the life cycle of:-
+    Rook-Ceph Operator (Block and File STorage)
+	NooBaa Operator (Object storage)
+  - meta Operator - An operator that install other operators as dependencies.
+
+2-) OpenShift Container Storage (OCS).
+  - Role:- Backend data service providers
+  - FUnction:- 
+       - Block Storage via Ceph RBD 
+	   - File SYstem via CephFS 
+	   - Object storage via NooBaa 
+
+3-) Multicloud Object Gateway (MCG).
+  - Role:- Object STorage abstraction & management.
+  - FUnction:-
+     - Offers S3 compatible object storage via NooBaa
+	 - Can connect with multiple storage in the backend.
+  - MCG enables the ability to connect to external Cloud service like AWS S3, Azure Blob, Google Cloud Storage many more...
+  
+######################
+- On-Premise Deployment mode (Bare Metal or Hypervisor)
+
+### -Figure 1.2: OpenShift Data Foundation architecture (Explained).
+
+1-) Storage Backedn (Actual Storage):
+- Local Disk - Directly attached with your physical node(worker01-03 - /dev/vdb;/dev/vdc;/dev/vdd - Each 100Gi).
+- Cloud Storage - AWS EBS, Azure Disk anything from Cloud storage 
+- Hypervisor Block Storage - Virtulization level.
+FYI- These managed by "Local Storage Operator" - Which provision volume for use by ODF.
+
+
+2-) Core Storgae services:-
+- Ceph service (Distributed storage system)
+  - RADOS - (Reliable Autonomic Distributed Object Storage) - COre storage engine for Ceph.
+  - RBD - RADOS Block Device - Provide Block Storage volume.
+  - cephFS - Ceph File System - Provide File Storage 
+  - RGW - RADOS Gateway - Provide S3 compatible Object Storage.
+
+- NooBaa Services:-
+  - NOoBaa enables Multicloud Object Gateway (MCG), managing S3-compatible buckets from:-
+    - Local ceph RGW 
+    - External Cloud Object storage (eg:- AWS S3, Azure Blod, GCS etc ).
+
+3-) Clients & CSI Plugins (CSI - Container Storage Interface).
+- RBD Client - Communicate with RBD.
+- CephFS client - Mount Ceph file systems.
+- These clients are integrated into k8s via CSI plugins, Which allow containers/VMs(kubeVirt) to mount storage volume as PVC.
+
+Additional Points:-
+- NooBaa service using RGW & MCG (S3-compatible API) to connect Object Storage to Container/VMs(kubeVirt).
+FYI- RGW storage managed via NooBaa services (not any CSI plug-ins).
+
+
+4-) Operators:- 
+OCS operator (OCS- OpenShift Container Storage) install and manage ODF (ODF operator installation mean OCS ).
+Rook-Ceph operator - Automates Deployment & manage ceph components.
+NooBaa Operator - Deploy and manage NooBaa Object Storage service using MCG (MCG can use RGW or Other).
+
+Local Storage operator- Provisions local persistent volume from node disks.
+
+
+5-) Kubernetes/OpenShift resources:-
+PVC (Persistent VOlume Claim) - Used for requesting Block/File Storage.
+OBC (Object Bucket Claim)     - Used for requesting Object Storage buckets.
+
+- Storage Class (oc get sc or oc get storageclass) - kind: StorageClass 
+FYI- SC use provisioners to create actual storage.
+ PVC - RBD class    (Block Storage) 
+ PVC - CeppFS class (File STorage).
+ OBC - RGW class    (Request S3 buckets via Ceph RGW) - [S3 - Simple Storage Service]
+ OBC - NooBaa class (Request S3 buckets via NooBaa MCG)
+ 
+ 
+6) Application/DB (Workload on OpenShift).
+- These could be containers/VMs(kubeVirt).
+- they consume storage using:-
+  - PVC for Block/File Storage 
+  - PBC for Object Storage
+- RBD and CephFS volume are mounted on workload.
+- S3-based Object storage (RGW or MCG) to access over the s3 API from the workload (Container/VMs).
+
+
+
+ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 
